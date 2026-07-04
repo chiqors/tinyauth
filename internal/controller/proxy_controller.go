@@ -36,7 +36,7 @@ const (
 	Nginx
 )
 
-var BrowserUserAgentRegex = regexp.MustCompile("Chrome|Gecko|AppleWebKit|Opera|Edge")
+var BrowserUserAgentRegex = regexp.MustCompile("Mozilla|Chrome|Gecko|AppleWebKit|Opera|Edge|Safari|Firefox")
 
 type Proxy struct {
 	Proxy string `uri:"proxy" binding:"required"`
@@ -150,7 +150,7 @@ func (controller *ProxyController) proxyHandler(c *gin.Context) {
 		redirectURL := fmt.Sprintf("%s/unauthorized?%s", controller.runtime.AppURL, queries.Encode())
 
 		if !controller.useBrowserResponse(proxyCtx) {
-			c.Header("x-tinyauth-location", redirectURL)
+			controller.setRedirectHeaders(c, redirectURL)
 			c.JSON(403, gin.H{
 				"status":  403,
 				"message": "Forbidden",
@@ -158,6 +158,7 @@ func (controller *ProxyController) proxyHandler(c *gin.Context) {
 			return
 		}
 
+		controller.setRedirectHeaders(c, redirectURL)
 		c.Redirect(http.StatusFound, redirectURL)
 		return
 	}
@@ -199,7 +200,7 @@ func (controller *ProxyController) proxyHandler(c *gin.Context) {
 			redirectURL := fmt.Sprintf("%s/unauthorized?%s", controller.runtime.AppURL, queries.Encode())
 
 			if !controller.useBrowserResponse(proxyCtx) {
-				c.Header("x-tinyauth-location", redirectURL)
+				controller.setRedirectHeaders(c, redirectURL)
 				c.JSON(403, gin.H{
 					"status":  403,
 					"message": "Forbidden",
@@ -207,6 +208,7 @@ func (controller *ProxyController) proxyHandler(c *gin.Context) {
 				return
 			}
 
+			controller.setRedirectHeaders(c, redirectURL)
 			c.Redirect(http.StatusFound, redirectURL)
 			return
 		}
@@ -243,7 +245,7 @@ func (controller *ProxyController) proxyHandler(c *gin.Context) {
 				redirectURL := fmt.Sprintf("%s/unauthorized?%s", controller.runtime.AppURL, queries.Encode())
 
 				if !controller.useBrowserResponse(proxyCtx) {
-					c.Header("x-tinyauth-location", redirectURL)
+					controller.setRedirectHeaders(c, redirectURL)
 					c.JSON(403, gin.H{
 						"status":  403,
 						"message": "Forbidden",
@@ -251,6 +253,7 @@ func (controller *ProxyController) proxyHandler(c *gin.Context) {
 					return
 				}
 
+				controller.setRedirectHeaders(c, redirectURL)
 				c.Redirect(http.StatusFound, redirectURL)
 				return
 			}
@@ -292,7 +295,7 @@ func (controller *ProxyController) proxyHandler(c *gin.Context) {
 	redirectURL := fmt.Sprintf("%s/login?%s", controller.runtime.AppURL, queries.Encode())
 
 	if !controller.useBrowserResponse(proxyCtx) {
-		c.Header("x-tinyauth-location", redirectURL)
+		controller.setRedirectHeaders(c, redirectURL)
 		c.JSON(401, gin.H{
 			"status":  401,
 			"message": "Unauthorized",
@@ -300,6 +303,7 @@ func (controller *ProxyController) proxyHandler(c *gin.Context) {
 		return
 	}
 
+	controller.setRedirectHeaders(c, redirectURL)
 	c.Redirect(http.StatusFound, redirectURL)
 }
 
@@ -324,11 +328,16 @@ func (controller *ProxyController) setHeaders(c *gin.Context, acls *model.App) {
 	}
 }
 
+func (controller *ProxyController) setRedirectHeaders(c *gin.Context, redirectURL string) {
+	c.Header("Location", redirectURL)
+	c.Header("x-tinyauth-location", redirectURL)
+}
+
 func (controller *ProxyController) handleError(c *gin.Context, proxyCtx ProxyContext) {
 	redirectURL := fmt.Sprintf("%s/error", controller.runtime.AppURL)
 
 	if !controller.useBrowserResponse(proxyCtx) {
-		c.Header("x-tinyauth-location", redirectURL)
+		controller.setRedirectHeaders(c, redirectURL)
 		c.JSON(500, gin.H{
 			"status":  500,
 			"message": "Internal Server Error",
@@ -336,6 +345,7 @@ func (controller *ProxyController) handleError(c *gin.Context, proxyCtx ProxyCon
 		return
 	}
 
+	controller.setRedirectHeaders(c, redirectURL)
 	c.Redirect(http.StatusFound, redirectURL)
 }
 
@@ -357,6 +367,21 @@ func (controller *ProxyController) useBrowserResponse(proxyCtx ProxyContext) boo
 	}
 
 	return false
+}
+
+func (controller *ProxyController) isBrowserRequest(c *gin.Context) bool {
+	userAgent, _ := controller.getHeader(c, "user-agent")
+	if BrowserUserAgentRegex.MatchString(userAgent) {
+		return true
+	}
+
+	accept, _ := controller.getHeader(c, "accept")
+	if strings.Contains(accept, "text/html") || strings.Contains(accept, "application/xhtml+xml") {
+		return true
+	}
+
+	secFetchMode, _ := controller.getHeader(c, "sec-fetch-mode")
+	return strings.EqualFold(secFetchMode, "navigate")
 }
 
 func (controller *ProxyController) getProxyType(proxy string) (ProxyType, error) {
@@ -550,9 +575,7 @@ func (controller *ProxyController) getProxyContext(c *gin.Context) (ProxyContext
 		return ProxyContext{}, err
 	}
 
-	// We don't care if the header is empty, we will just assume it's not a browser
-	userAgent, _ := controller.getHeader(c, "user-agent")
-	isBrowser := BrowserUserAgentRegex.MatchString(userAgent)
+	isBrowser := controller.isBrowserRequest(c)
 
 	if isBrowser {
 		controller.log.App.Debug().Msg("Request identified as coming from a browser client")

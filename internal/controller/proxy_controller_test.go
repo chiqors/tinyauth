@@ -222,6 +222,26 @@ func TestProxyController(t *testing.T) {
 				assert.Equal(t, http.StatusUnauthorized, recorder.Code)
 				assert.Contains(t, recorder.Body.String(), `"status":401`)
 				assert.Contains(t, recorder.Body.String(), `"message":"Unauthorized"`)
+				assert.Contains(t, recorder.Header().Get("x-tinyauth-location"), "https://tinyauth.example.com/login")
+				assert.Contains(t, recorder.Header().Get("Location"), "https://tinyauth.example.com/login")
+			},
+		},
+		{
+			description: "Ensure extauthz with envoy treats html accept as browser",
+			middlewares: []gin.HandlerFunc{},
+			run: func(t *testing.T, router *gin.Engine, recorder *httptest.ResponseRecorder) {
+				req := httptest.NewRequest("HEAD", "/api/auth/envoy?path=/hello", nil)
+				req.Host = "test.example.com"
+				req.Header.Set("x-forwarded-proto", "https")
+				req.Header.Set("accept", "text/html,application/xhtml+xml")
+				router.ServeHTTP(recorder, req)
+
+				assert.Equal(t, http.StatusFound, recorder.Code)
+				location := recorder.Header().Get("Location")
+				assert.Contains(t, location, url.QueryEscape("https://test.example.com/hello"))
+				assert.Contains(t, location, "login_for=app")
+				assert.Contains(t, location, "https://tinyauth.example.com/login")
+				assert.Equal(t, location, recorder.Header().Get("x-tinyauth-location"))
 			},
 		},
 		{
